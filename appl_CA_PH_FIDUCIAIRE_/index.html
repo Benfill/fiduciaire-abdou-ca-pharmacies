@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>appl CA PH Fiduciaire - Multi-clients saisie corrigée</title>
+<style>
+  :root{
+    --navy:#17324d; --blue:#315f86; --green:#2f7d59; --gold:#c79a38;
+    --light:#f4f7fb; --line:#d8e0ea; --text:#263238; --danger:#b33939;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Segoe UI, Arial, sans-serif; margin:0; background:var(--light); color:var(--text);}
+  header{background:linear-gradient(135deg,var(--navy),var(--blue)); color:white; padding:18px 28px;}
+  header h1{margin:0;font-size:23px}
+  header p{margin:6px 0 0;font-size:13px;opacity:.9}
+  .clientbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 18px;background:#f7fafc;border-bottom:1px solid var(--line)}
+  .clientbar select{min-width:260px;width:auto}
+  nav{display:flex;gap:8px;padding:12px 18px;background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  button,.btn{border:0;border-radius:8px;padding:9px 12px;cursor:pointer;background:var(--navy);color:white;font-weight:600}
+  button.secondary{background:#eef3f8;color:var(--navy);border:1px solid var(--line)}
+  button.green{background:var(--green)}
+  button.gold{background:var(--gold)}
+  button.red{background:var(--danger)}
+  section{display:none;padding:18px}
+  section.active{display:block}
+  .card{background:white;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 3px 12px rgba(0,0,0,.05)}
+  .grid{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:12px}
+  .kpi{padding:14px;border-radius:12px;background:#f7fafc;border:1px solid var(--line)}
+  .kpi .label{font-size:12px;color:#607d8b}
+  .kpi .value{font-size:20px;font-weight:700;margin-top:4px;color:var(--navy)}
+  table{border-collapse:collapse;width:100%;background:white;font-size:13px}
+  th,td{border:1px solid var(--line);padding:7px;text-align:right}
+  th{background:#e9f0f7;color:var(--navy);position:sticky;top:0;z-index:2}
+  td:first-child, th:first-child{text-align:left}
+  input,select{width:100%;padding:7px;border:1px solid #c9d4df;border-radius:6px;background:white}
+  input[type=number]{text-align:right}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .toolbar input,.toolbar select{width:auto;min-width:150px}
+  .scroll{max-height:66vh;overflow:auto;border:1px solid var(--line);border-radius:10px;position:relative}
+  .note{font-size:13px;color:#546e7a;line-height:1.5}
+  .totrow{font-weight:700;background:#fff8e6}
+  .editable{background:#fffdf3}
+  .small{font-size:12px}
+  @media print{nav,.no-print,button{display:none!important} section{display:block;padding:0}.card{box-shadow:none;border:0} th{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1>appl CA PH Fiduciaire</h1>
+  <p>Application locale fiduciaire : gestion multi-clients, factures grossistes, saisie mensuelle, stocks, CA simulé, bénéfice et calcul IR par client.</p>
+</header>
+<div class="clientbar no-print">
+  <label>Client actif : <select id="activeClientSelect" onchange="switchClient(this.value)"></select></label>
+  <button class="secondary" onclick="showTab('clients')">Gérer clients</button>
+  <button class="green" onclick="saveState(); alert('Client sauvegardé avec succès.')">Sauvegarder client</button>
+  <span id="saveStatus" class="small"></span>
+</div>
+
+<nav>
+  <button onclick="showTab('clients')">Clients</button>
+  <button onclick="showTab('dashboard')">Tableau de bord</button>
+  <button onclick="showTab('factures')">Saisie factures grossistes</button>
+  <button onclick="showTab('mensuelle')">Saisie mensuelle</button>
+  <button onclick="showTab('stocks')">Stocks journaliers</button>
+  <button onclick="showTab('simulation')">Simulation CA journalière</button>
+  <button onclick="showTab('recap')">Récapitulatif annuel</button>
+  <button onclick="showTab('ir')">Calcul IR</button>
+  <button onclick="showTab('sauvegarde')">Sauvegarde / Export</button>
+</nav>
+
+
+<section id="clients">
+  <div class="card">
+    <h2>GESTION DES CLIENTS / PHARMACIES</h2>
+    <p class="note">Chaque client possède sa propre saisie, ses factures, ses stocks, sa simulation, son récapitulatif et son calcul IR. Les données sont sauvegardées séparément par client.</p>
+    <div class="toolbar no-print">
+      <button class="green" onclick="addClient()">+ Nouveau client</button>
+      <button class="secondary" onclick="duplicateClient()">Dupliquer client actif</button>
+      <button class="red" onclick="deleteClient()">Supprimer client actif</button>
+      <button class="green" onclick="saveState(); alert('Tous les clients sont sauvegardés.')">Sauvegarder tous les clients</button>
+    </div>
+    <div class="scroll" style="max-height:none">
+      <table id="clientsTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="dashboard" class="active">
+  <div class="card">
+    <h2>Tableau de bord 2026</h2>
+    <div class="grid" id="kpis"></div>
+  </div>
+  <div class="card">
+    <h3>Principe de calcul</h3>
+    <p class="note">
+      1) Saisir les factures grossistes avec la rubrique : <b>Médicament</b>, <b>Parapharmacie</b>, <b>Diététique</b>.<br>
+      2) Saisir le stock initial et le stock final par jour et par rubrique.<br>
+      3) L’application calcule automatiquement : <b>Stock initial + Achats - Stock final = Achat revendu</b>.<br>
+      4) Le CA simulé est calculé avec le coefficient choisi : <b>Achat revendu × coefficient</b>.<br>
+      5) Le bénéfice / jour est calculé selon le taux choisi : <b>Total CA × taux bénéfice</b>.
+    </p>
+  </div>
+</section>
+
+<section id="factures">
+  <div class="card">
+    <h2>SAISIE DES FACTURES GROSSISTES 2026</h2>
+    <div class="toolbar no-print">
+      <button class="green" onclick="addInvoice()">+ Ajouter une ligne</button>
+      <button class="secondary" onclick="renderInvoices()">Actualiser</button>
+      <button class="red" onclick="clearInvoices()">Vider factures</button>
+      <input id="filterInvoice" placeholder="Filtrer fournisseur / facture..." oninput="renderInvoices()">
+    </div>
+    <div class="scroll">
+      <table id="invoiceTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="mensuelle">
+  <div class="card">
+    <h2>SAISIE MENSUELLE 2026</h2>
+    <p class="note">
+      Cette rubrique reprend automatiquement le cumul mensuel des factures grossistes par rubrique.
+      Si vous ne saisissez pas les factures jour par jour, vous pouvez aussi remplir manuellement la colonne Achat mensuel saisi.
+      La date affichée correspond toujours à la fin du mois : 31/01/2026, 28/02/2026, 31/03/2026, etc.
+    </p>
+    <div class="toolbar no-print">
+      <label>Mois :
+        <select id="monthlyMonth" onchange="renderMonthly()"></select>
+      </label>
+      <button class="secondary" onclick="fillMonthlyFromInvoices()">Forcer reprise depuis factures</button>
+      <button class="secondary" onclick="renderMonthly()">Actualiser</button>
+      <button class="gold" onclick="exportCSV('mensuelle')">Exporter CSV mensuel</button>
+    </div>
+    <div class="scroll">
+      <table id="monthlyTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="stocks">
+  <div class="card">
+    <h2>ACHAT REVENDU JOURNALIER - STOCK INITIAL / STOCK FINAL</h2>
+    <div class="toolbar no-print">
+      <label>Mois :
+        <select id="stockMonth" onchange="renderStocks()"></select>
+      </label>
+      <button class="secondary" onclick="copyPreviousStock()">Reprendre stock final veille en stock initial</button>
+      <button class="secondary" onclick="renderStocks()">Actualiser</button>
+    </div>
+    <div class="scroll">
+      <table id="stockTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="simulation">
+  <div class="card">
+    <h2>SIMULATION CA JOURNALIÈRE 2026</h2>
+    <div class="toolbar no-print">
+      <label>Mois :
+        <select id="simMonth" onchange="renderSimulation()"></select>
+      </label>
+      <button class="secondary" onclick="renderSimulation()">Actualiser</button>
+    </div>
+    <div class="scroll">
+      <table id="simulationTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="recap">
+  <div class="card">
+    <h2>RÉCAPITULATIF ANNUEL 2026</h2>
+    <p class="note">Ce récapitulatif est alimenté automatiquement depuis la rubrique <b>Saisie mensuelle</b>. Les factures grossistes alimentent la saisie mensuelle, puis la saisie mensuelle alimente ce récapitulatif annuel.</p>
+    <div class="toolbar no-print">
+      <button class="secondary" onclick="renderRecap()">Actualiser</button>
+      <button class="gold" onclick="exportCSV('recap')">Exporter CSV récapitulatif</button>
+    </div>
+    <div class="scroll">
+      <table id="recapTable"></table>
+    </div>
+  </div>
+</section>
+
+
+<section id="ir">
+  <div class="card">
+    <h2>CALCUL IR 2026 - MENSUEL ET ANNUEL</h2>
+    <p class="note">
+      Calcul selon le barème IR 2026 fourni : 0% jusqu’à 40 000 MAD, 10% de 40 001 à 60 000, 20% de 60 001 à 80 000, 30% de 80 001 à 100 000, 34% de 100 001 à 180 000, 37% au-delà de 180 000. <br>
+      Le calcul est maintenant <b>automatique</b> : l’IR annuel reprend le <b>bénéfice annuel</b> du récapitulatif annuel, et l’IR mensuel reprend le <b>bénéfice / mois</b> de la saisie mensuelle. <br>
+      Formule utilisée : <b>IR annuel = RNI annuel × taux - déduction</b>. Pour le calcul mensuel, l’application utilise le <b>cumul des bénéfices des mois saisis</b>. Le seuil mensuel reste appliqué automatiquement : même si un seul mois dépasse le seuil, l’IR est calculé sur le cumul réel, sans improvisation ni multiplication par 12.
+    </p>
+    <div class="toolbar no-print">
+      <button class="secondary" onclick="renderIR()">Actualiser</button>
+      <button class="gold" onclick="exportCSV('ir')">Exporter CSV IR</button>
+    </div>
+    <h3>Calcul rapide annuel</h3>
+    <div class="scroll" style="max-height:none">
+      <table id="irAnnualTable"></table>
+    </div>
+    <h3>Calcul mensuel par mois</h3>
+    <div class="scroll">
+      <table id="irMonthlyTable"></table>
+    </div>
+  </div>
+</section>
+
+<section id="sauvegarde">
+  <div class="card">
+    <h2>Sauvegarde / Export</h2>
+    <div class="toolbar">
+      <button class="green" onclick="downloadBackup()">Télécharger sauvegarde JSON</button>
+      <button class="secondary" onclick="document.getElementById('importFile').click()">Importer sauvegarde JSON</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importBackup(event)">
+      <button class="gold" onclick="exportCSV('factures')">Exporter factures CSV</button>
+      <button class="gold" onclick="exportCSV('simulation')">Exporter simulation CSV</button>
+      <button class="secondary" onclick="window.print()">Imprimer / PDF</button>
+      <button class="red" onclick="resetAll()">Réinitialiser toute l'application</button>
+    </div>
+    <p class="note">
+      Les données sont enregistrées automatiquement dans ce navigateur avec <b>localStorage</b> + une double sauvegarde séparée par client. Pour une sécurité maximale, téléchargez aussi une sauvegarde JSON en fin de journée.
+      Pour sécuriser votre travail, utilisez régulièrement “Télécharger sauvegarde JSON”.
+    </p>
+  </div>
+</section>
+
+<script>
+const YEAR = 2026;
+const RUBS = ["Médicament","Parapharmacie","Diététique"];
+const MODES = ["Chq","Effet","Virement"];
+const COEFS = ["1.51","1.43","1.37"];
+const MARGES = ["8%","9%","10%","10.5%","11%","11.5%","12%"];
+const STORE_KEY = "appl_ca_ph_fiduciaire_multi_clients_v4_persistent";
+const OLD_STORE_KEYS = ["appl_ca_ph_fiduciaire_multi_clients_v3", "appl_ca_ph_fiduciaire_multi_clients_v2", "appl_ca_ph_fiduciaire_multi_clients_v1"];
+const REGISTRY_KEY = "appl_ca_ph_fiduciaire_registry_v4";
+const CLIENT_KEY_PREFIX = "appl_ca_ph_fiduciaire_client_v4_";
+const IR_BAREME = [
+  {from:0, to:40000, rate:0, deduction:0},
+  {from:40001, to:60000, rate:0.10, deduction:4000},
+  {from:60001, to:80000, rate:0.20, deduction:10000},
+  {from:80001, to:100000, rate:0.30, deduction:18000},
+  {from:100001, to:180000, rate:0.34, deduction:22000},
+  {from:180001, to:Infinity, rate:0.37, deduction:27400}
+];
+
+let app = loadApp();
+let state = getActiveClient().data;
+
+function uid(){ return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+function defaultClient(name="Nouveau client"){
+  return {id:uid(), name, ifiscal:"", ice:"", rc:"", ville:"", notes:"", data:defaultState()};
+}
+function loadApp(){
+  // 1) Base principale nouvelle version
+  try{
+    const loaded = JSON.parse(localStorage.getItem(STORE_KEY));
+    if(loaded && Array.isArray(loaded.clients) && loaded.clients.length){ return normalizeApp(loaded); }
+  }catch(e){}
+
+  // 2) Récupération depuis les anciennes versions si l'utilisateur a ouvert une ancienne application
+  for(const k of OLD_STORE_KEYS){
+    try{
+      const loaded = JSON.parse(localStorage.getItem(k));
+      if(loaded && Array.isArray(loaded.clients) && loaded.clients.length){ return normalizeApp(loaded); }
+    }catch(e){}
+  }
+
+  // 3) Récupération de sécurité : clients sauvegardés séparément un par un
+  try{
+    const reg = JSON.parse(localStorage.getItem(REGISTRY_KEY));
+    if(reg && Array.isArray(reg.ids) && reg.ids.length){
+      const clients=[];
+      for(const id of reg.ids){
+        try{
+          const c = JSON.parse(localStorage.getItem(CLIENT_KEY_PREFIX + id));
+          if(c && c.id) clients.push(c);
+        }catch(e){}
+      }
+      if(clients.length) return normalizeApp({activeId:reg.activeId || clients[0].id, clients});
+    }
+  }catch(e){}
+
+  // 4) Migration possible depuis l'ancienne application individuelle
+  let first = defaultClient("Client 1");
+  try{
+    const old = JSON.parse(localStorage.getItem("simulation_ca_pharmacie_2026_v1"));
+    if(old && (old.invoices || old.monthly || old.stocks)){ first.data = normalizeData(old); }
+  }catch(e){}
+  return {activeId:first.id, clients:[first]};
+}
+function normalizeApp(a){
+  if(!a.clients.length) a.clients=[defaultClient("Client 1")];
+  a.clients.forEach((c,i)=>{
+    if(!c.id) c.id=uid();
+    if(!c.name) c.name="Client "+(i+1);
+    c.ifiscal=c.ifiscal||""; c.ice=c.ice||""; c.rc=c.rc||""; c.ville=c.ville||""; c.notes=c.notes||"";
+    c.data = normalizeData(c.data||{});
+  });
+  if(!a.activeId || !a.clients.find(c=>c.id===a.activeId)) a.activeId=a.clients[0].id;
+  return a;
+}
+function normalizeData(d){
+  const fresh = defaultState();
+  if(!d.invoices) d.invoices=[];
+  if(!d.stocks) d.stocks=fresh.stocks;
+  if(!d.monthly) d.monthly=fresh.monthly;
+  if(!d.ir) d.ir=fresh.ir;
+  if(!d.ir.months) d.ir.months={};
+  for(const day of allDates()){
+    if(!d.stocks[day]) d.stocks[day]=fresh.stocks[day];
+    for(const r of RUBS) if(!d.stocks[day][r]) d.stocks[day][r]=fresh.stocks[day][r];
+    if(!d.stocks[day]._marge) d.stocks[day]._marge="10%";
+  }
+  for(let m=1;m<=12;m++){
+    if(!d.monthly[m]) d.monthly[m]=fresh.monthly[m];
+    if(!d.monthly[m]._marge) d.monthly[m]._marge="10%";
+    for(const r of RUBS) if(!d.monthly[m][r]) d.monthly[m][r]=fresh.monthly[m][r];
+  }
+  return d;
+}
+function getActiveClient(){ return app.clients.find(c=>c.id===app.activeId) || app.clients[0]; }
+
+function defaultState(){
+  const settings = {};
+  for(const d of allDates()){
+    settings[d] = {};
+    for(const r of RUBS){
+      settings[d][r] = {si:0, sf:0, coef: r==="Médicament" ? "1.43" : "1.37"};
+    }
+    settings[d]._marge = "10%";
+  }
+  const monthly = {};
+  for(let m=1;m<=12;m++){
+    monthly[m] = {_marge:"10%"};
+    for(const r of RUBS){
+      monthly[m][r] = {achat:0, si:0, sf:0, coef: r==="Médicament" ? "1.43" : "1.37"};
+    }
+  }
+  return {invoices:[], stocks:settings, monthly, ir:{annualRNI:0, months:{}}};
+}
+function loadState(){ return getActiveClient().data; }
+function saveState(){
+  try{
+    const c = getActiveClient();
+    if(c) c.data = state;
+    app = normalizeApp(app);
+
+    // Sauvegarde principale complète
+    localStorage.setItem(STORE_KEY, JSON.stringify(app));
+
+    // Double sauvegarde de sécurité : registre + chaque client séparément
+    const registry = {activeId: app.activeId, ids: app.clients.map(c=>c.id), savedAt: new Date().toISOString()};
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));
+    for(const cl of app.clients){
+      localStorage.setItem(CLIENT_KEY_PREFIX + cl.id, JSON.stringify(cl));
+    }
+
+    const el=document.getElementById("saveStatus");
+    if(el){ el.textContent="Sauvegardé : "+new Date().toLocaleTimeString("fr-FR"); el.style.color="#166534"; }
+    return true;
+  }catch(e){
+    const el=document.getElementById("saveStatus");
+    if(el){ el.textContent="Erreur sauvegarde : utilisez Export JSON"; el.style.color="#b91c1c"; }
+    console.error("Erreur sauvegarde", e);
+    alert("Attention : le navigateur n'a pas accepté la sauvegarde automatique. Cliquez sur Sauvegarde / Export puis Télécharger sauvegarde JSON.");
+    return false;
+  }
+}
+function refreshAll(){
+  renderClientSelect();
+  const active=document.querySelector("section.active")?.id || "dashboard";
+  showTab(active);
+}
+function renderClientSelect(){
+  const sel=document.getElementById("activeClientSelect");
+  if(sel){ sel.innerHTML = app.clients.map(c=>`<option value="${c.id}" ${c.id===app.activeId?'selected':''}>${c.name || 'Client'}${c.ifiscal ? ' - IF '+c.ifiscal : ''}</option>`).join(""); }
+}
+function switchClient(id){
+  saveState();
+  app.activeId=id;
+  state=getActiveClient().data;
+  saveState();
+  refreshAll();
+}
+function addClient(){
+  saveState();
+  const c=defaultClient("Nouveau client "+(app.clients.length+1));
+  app.clients.push(c); app.activeId=c.id; state=c.data; saveState(); refreshAll(); showTab('clients');
+}
+function duplicateClient(){
+  saveState();
+  const cur=getActiveClient();
+  const copy=JSON.parse(JSON.stringify(cur));
+  copy.id=uid(); copy.name=(cur.name||'Client')+' - copie';
+  app.clients.push(copy); app.activeId=copy.id; state=copy.data; saveState(); refreshAll(); showTab('clients');
+}
+function deleteClient(){
+  if(app.clients.length<=1){ alert('Impossible de supprimer le dernier client.'); return; }
+  const cur=getActiveClient();
+  if(confirm('Supprimer le client actif : '+cur.name+' ?')){
+    app.clients=app.clients.filter(c=>c.id!==cur.id);
+    app.activeId=app.clients[0].id; state=getActiveClient().data; saveState(); refreshAll(); showTab('clients');
+  }
+}
+function updateClientField(id,key,val){
+  const c=app.clients.find(x=>x.id===id); if(!c) return;
+  c[key]=val;
+  saveState();
+  // Ne pas régénérer le tableau clients pendant la saisie, sinon le curseur saute après le 1er chiffre/lettre.
+  renderClientSelect();
+}
+function renderClients(){
+  let html=`<tr><th>Actif</th><th>Nom client / pharmacie</th><th>IF</th><th>ICE</th><th>RC</th><th>Ville</th><th>Notes</th><th>Total bénéfice</th></tr>`;
+  for(const c of app.clients){
+    const old=state; state=c.data; const benef=annualBenefitFromRecap(); state=old;
+    html += `<tr>
+      <td><input type="radio" name="activeClient" ${c.id===app.activeId?'checked':''} onchange="switchClient('${c.id}')"></td>
+      <td><input value="${(c.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','name',this.value)"></td>
+      <td><input value="${(c.ifiscal||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','ifiscal',this.value)"></td>
+      <td><input value="${(c.ice||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','ice',this.value)"></td>
+      <td><input value="${(c.rc||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','rc',this.value)"></td>
+      <td><input value="${(c.ville||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','ville',this.value)"></td>
+      <td><input value="${(c.notes||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" oninput="updateClientField('${c.id}','notes',this.value)"></td>
+      <td>${fmt(benef)}</td>
+    </tr>`;
+  }
+  document.getElementById('clientsTable').innerHTML=html;
+}
+function fmt(n){ return (Number(n)||0).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function parseNum(v){
+  if(v===null||v===undefined||v==="") return 0;
+  if(typeof v==="number") return v;
+  return Number(String(v).replace(/\s/g,"").replace(",", ".")) || 0;
+}
+function parsePct(v){
+  if(v===null||v===undefined||v==="") return 0;
+  let s=String(v).replace(",", ".").replace("%","");
+  let n=Number(s)||0;
+  return n>1 ? n/100 : n;
+}
+function ymd(date){ return date.toISOString().slice(0,10); }
+function allDates(){
+  const arr=[]; let d=new Date(Date.UTC(YEAR,0,1));
+  while(d.getUTCFullYear()===YEAR){ arr.push(ymd(d)); d.setUTCDate(d.getUTCDate()+1); }
+  return arr;
+}
+function monthName(m){ return ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"][m-1];}
+function monthEndDate(m){ const d=new Date(YEAR, Number(m), 0); return `${String(d.getDate()).padStart(2,"0")}/${String(Number(m)).padStart(2,"0")}/${YEAR}`; }
+function selectOptions(arr,val){ return arr.map(x=>`<option ${x==val?'selected':''}>${x}</option>`).join("");}
+function monthOptions(sel){
+  let html="";
+  for(let m=1;m<=12;m++) html += `<option value="${m}" ${m==sel?'selected':''}>${String(m).padStart(2,"0")} - ${monthName(m)}</option>`;
+  return html;
+}
+function dateMonth(d){ return Number(d.slice(5,7)); }
+function showTab(id){
+  document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  if(id==="clients") renderClients();
+  if(id==="dashboard") renderDashboard();
+  if(id==="factures") renderInvoices();
+  if(id==="mensuelle") renderMonthly();
+  if(id==="stocks") renderStocks();
+  if(id==="simulation") renderSimulation();
+  if(id==="recap") renderRecap();
+  if(id==="ir") renderIR();
+}
+function init(){
+  renderClientSelect();
+  saveState();
+  document.getElementById("monthlyMonth").innerHTML = monthOptions(1);
+  document.getElementById("stockMonth").innerHTML = monthOptions(1);
+  document.getElementById("simMonth").innerHTML = monthOptions(1);
+  renderDashboard();
+}
+function addInvoice(){
+  state.invoices.push({date:`${YEAR}-01-01`, fournisseur:"", facture:"", rubrique:"Médicament", mode:"Chq", montant:0});
+  saveState(); renderInvoices(); renderDashboard();
+}
+function updateInvoice(i,key,val){
+  if(!state.invoices[i]) return;
+  state.invoices[i][key]=val;
+  saveState();
+  // Correction curseur : on ne régénère pas le tableau pendant la frappe.
+  // Les cumuls se recalculent automatiquement quand on change de rubrique, on clique Actualiser, ou on revient sur la rubrique.
+  renderDashboard();
+}
+function deleteInvoice(i){
+  if(confirm("Supprimer cette ligne ?")){ state.invoices.splice(i,1); saveState(); renderInvoices(); renderDashboard(); }
+}
+function clearInvoices(){
+  if(confirm("Vider toutes les factures ?")){ state.invoices=[]; saveState(); renderInvoices(); renderDashboard(); }
+}
+function renderInvoices(){
+  const filter=(document.getElementById("filterInvoice")?.value||"").toLowerCase();
+  let html = `<tr><th>Date</th><th>Fournisseur</th><th>N° facture</th><th>Rubrique</th><th>Mode paiement</th><th>Montant achat</th><th class="no-print">Action</th></tr>`;
+  state.invoices.forEach((inv,i)=>{
+    const line = `${inv.fournisseur} ${inv.facture} ${inv.rubrique} ${inv.mode}`.toLowerCase();
+    if(filter && !line.includes(filter)) return;
+    html += `<tr>
+      <td><input type="date" value="${inv.date}" onchange="updateInvoice(${i},'date',this.value)"></td>
+      <td><input value="${inv.fournisseur||''}" oninput="updateInvoice(${i},'fournisseur',this.value)" onchange="renderInvoices();"></td>
+      <td><input value="${inv.facture||''}" oninput="updateInvoice(${i},'facture',this.value)" onchange="renderInvoices();"></td>
+      <td><select onchange="updateInvoice(${i},'rubrique',this.value)">${selectOptions(RUBS,inv.rubrique)}</select></td>
+      <td><select onchange="updateInvoice(${i},'mode',this.value)">${selectOptions(MODES,inv.mode)}</select></td>
+      <td><input type="number" step="0.01" value="${parseNum(inv.montant)}" oninput="updateInvoice(${i},'montant',this.value)" onchange="renderInvoices();"></td>
+      <td class="no-print"><button class="red" onclick="deleteInvoice(${i})">Supprimer</button></td>
+    </tr>`;
+  });
+  document.getElementById("invoiceTable").innerHTML = html;
+}
+function purchasesByDateRub(){
+  const out={};
+  for(const d of allDates()){ out[d]={}; RUBS.forEach(r=>out[d][r]=0); }
+  for(const inv of state.invoices){
+    if(!out[inv.date] || !RUBS.includes(inv.rubrique)) continue;
+    out[inv.date][inv.rubrique]+=parseNum(inv.montant);
+  }
+  return out;
+}
+function ensureStock(d,r){
+  if(!state.stocks[d]) state.stocks[d]={};
+  if(!state.stocks[d][r]) state.stocks[d][r]={si:0,sf:0,coef:r==="Médicament"?"1.43":"1.37"};
+  if(!state.stocks[d]._marge) state.stocks[d]._marge="10%";
+}
+function updateStock(d,r,key,val){
+  ensureStock(d,r);
+  state.stocks[d][r][key]=val;
+  saveState();
+  // Correction curseur : ne pas régénérer la ligne pendant la frappe.
+  renderDashboard();
+}
+function updateMarge(d,val){
+  if(!state.stocks[d]) state.stocks[d]={};
+  state.stocks[d]._marge=val;
+  saveState();
+  renderDashboard();
+}
+function ensureMonthly(m,r){
+  if(!state.monthly) state.monthly=defaultState().monthly;
+  if(!state.monthly[m]) state.monthly[m]={_marge:"10%"};
+  if(!state.monthly[m][r]) state.monthly[m][r]={achat:0,si:0,sf:0,coef:r==="Médicament"?"1.43":"1.37"};
+  if(!state.monthly[m]._marge) state.monthly[m]._marge="10%";
+}
+function updateMonthly(m,r,key,val){
+  ensureMonthly(m,r);
+  state.monthly[m][r][key]=val;
+  saveState();
+  // Correction curseur : ne pas régénérer le tableau pendant la frappe.
+  renderDashboard();
+}
+function updateMonthlyMarge(m,val){
+  if(!state.monthly) state.monthly=defaultState().monthly;
+  if(!state.monthly[m]) state.monthly[m]={_marge:"10%"};
+  state.monthly[m]._marge=val;
+  saveState();
+  renderDashboard();
+}
+function monthlyInvoiceTotals(m){
+  const totals={}; RUBS.forEach(r=>totals[r]=0);
+  for(const inv of state.invoices){
+    if(dateMonth(inv.date)===Number(m) && RUBS.includes(inv.rubrique)) totals[inv.rubrique]+=parseNum(inv.montant);
+  }
+  return totals;
+}
+function fillMonthlyFromInvoices(){
+  const m=Number(document.getElementById("monthlyMonth").value||1);
+  const totals=monthlyInvoiceTotals(m);
+  for(const r of RUBS){ ensureMonthly(m,r); state.monthly[m][r].achat = totals[r]; }
+  saveState(); renderMonthly(); renderDashboard();
+  if(document.getElementById("recap")?.classList.contains("active")) renderRecap();
+}
+function calcMonthly(m){
+  const invTotals = monthlyInvoiceTotals(m);
+  const rows=[]; let totalAchat=0,totalRev=0,totalCA=0,totalFacturesGlobal=0;
+  for(const r of RUBS){
+    ensureMonthly(m,r);
+    const x=state.monthly[m][r];
+    const achatSaisi=parseNum(x.achat);
+    const totalFacturesRub=parseNum(invTotals[r]);
+    // Priorité automatique : si des factures existent pour le mois, elles alimentent le cumul mensuel.
+    // Si aucune facture n'existe, la saisie mensuelle manuelle reste possible.
+    const achat = totalFacturesRub>0 ? totalFacturesRub : achatSaisi;
+    const si=parseNum(x.si), sf=parseNum(x.sf), rev=si+achat-sf, coef=parseNum(x.coef), ca=rev*coef;
+    rows.push({mois:m,rubrique:r,achat,achatSaisi,totalFactures:totalFacturesRub,si,sf,rev,coef,ca});
+    totalAchat+=achat; totalRev+=rev; totalCA+=ca; totalFacturesGlobal+=totalFacturesRub;
+  }
+  const taux=parsePct(state.monthly[m]._marge||"10%");
+  return {rows,totalAchat,totalRev,totalCA,totalFactures:totalFacturesGlobal,taux,benefice:totalCA*taux};
+}
+function renderMonthly(){
+  const m=Number(document.getElementById("monthlyMonth").value||1);
+  const invTotals=monthlyInvoiceTotals(m);
+  const month=calcMonthly(m);
+  let html=`<tr><th>Date fin mois</th><th>Rubrique</th><th>Achat mensuel saisi</th><th>Total factures du mois</th><th>Achat retenu automatique</th><th>Stock initial mois</th><th>Stock final mois</th><th>Achat revendu mensuel</th><th>Coefficient TM</th><th>CA mensuel simulé</th><th>Taux bénéfice</th><th>Bénéfice / mois</th></tr>`;
+  for(const row of month.rows){
+    ensureMonthly(m,row.rubrique);
+    const x=state.monthly[m][row.rubrique];
+    html += `<tr>
+      <td>${monthEndDate(m)}</td><td>${row.rubrique}</td>
+      <td class="editable"><input type="number" step="0.01" value="${parseNum(x.achat)}" oninput="updateMonthly(${m},'${row.rubrique}','achat',this.value)" onchange="renderMonthly(); renderRecap(); renderIR();"></td>
+      <td>${fmt(row.totalFactures)}</td>
+      <td>${fmt(row.achat)}</td>
+      <td class="editable"><input type="number" step="0.01" value="${parseNum(x.si)}" oninput="updateMonthly(${m},'${row.rubrique}','si',this.value)" onchange="renderMonthly(); renderRecap(); renderIR();"></td>
+      <td class="editable"><input type="number" step="0.01" value="${parseNum(x.sf)}" oninput="updateMonthly(${m},'${row.rubrique}','sf',this.value)" onchange="renderMonthly(); renderRecap(); renderIR();"></td>
+      <td>${fmt(row.rev)}</td>
+      <td class="editable"><select onchange="updateMonthly(${m},'${row.rubrique}','coef',this.value)">${selectOptions(COEFS,String(x.coef))}</select></td>
+      <td>${fmt(row.ca)}</td>
+      <td class="editable"><select onchange="updateMonthlyMarge(${m},this.value)">${selectOptions(MARGES,String(state.monthly[m]._marge||"10%"))}</select></td>
+      <td>${fmt(month.benefice)}</td>
+    </tr>`;
+  }
+  const totalSaisi = month.rows.reduce((a,b)=>a+b.achatSaisi,0);
+  html += `<tr class="totrow"><td colspan="2">TOTAL AU ${monthEndDate(m)}</td><td>${fmt(totalSaisi)}</td><td>${fmt(month.totalFactures)}</td><td>${fmt(month.totalAchat)}</td><td></td><td></td><td>${fmt(month.totalRev)}</td><td></td><td>${fmt(month.totalCA)}</td><td>${String(state.monthly[m]._marge||"10%")}</td><td>${fmt(month.benefice)}</td></tr>`;
+  document.getElementById("monthlyTable").innerHTML=html;
+}
+function renderStocks(){
+  const m=Number(document.getElementById("stockMonth").value||1);
+  const pur=purchasesByDateRub();
+  let html=`<tr><th>Date</th><th>Rubrique</th><th>Achat factures</th><th>Stock initial</th><th>Stock final</th><th>Achat revendu</th></tr>`;
+  for(const d of allDates().filter(x=>dateMonth(x)===m)){
+    for(const r of RUBS){
+      ensureStock(d,r);
+      const s=state.stocks[d][r], achat=pur[d][r], rev=parseNum(s.si)+achat-parseNum(s.sf);
+      html += `<tr>
+        <td>${d}</td><td>${r}</td><td>${fmt(achat)}</td>
+        <td class="editable"><input type="number" step="0.01" value="${parseNum(s.si)}" oninput="updateStock('${d}','${r}','si',this.value)" onchange="renderStocks(); renderSimulation();"></td>
+        <td class="editable"><input type="number" step="0.01" value="${parseNum(s.sf)}" oninput="updateStock('${d}','${r}','sf',this.value)" onchange="renderStocks(); renderSimulation();"></td>
+        <td>${fmt(rev)}</td>
+      </tr>`;
+    }
+  }
+  document.getElementById("stockTable").innerHTML=html;
+}
+function calcDay(d){
+  const pur=purchasesByDateRub();
+  const rows=[]; let totalAchat=0,totalRev=0,totalCA=0;
+  for(const r of RUBS){
+    ensureStock(d,r);
+    const s=state.stocks[d][r], achat=pur[d][r], rev=parseNum(s.si)+achat-parseNum(s.sf), coef=parseNum(s.coef), ca=rev*coef;
+    rows.push({date:d,rubrique:r,achat,si:parseNum(s.si),sf:parseNum(s.sf),rev,coef:coef,ca});
+    totalAchat+=achat; totalRev+=rev; totalCA+=ca;
+  }
+  const taux=parsePct(state.stocks[d]._marge||"10%");
+  return {rows,totalAchat,totalRev,totalCA,taux,marge:totalCA*taux};
+}
+function renderSimulation(){
+  const m=Number(document.getElementById("simMonth").value||1);
+  let html=`<tr><th>Date</th><th>Rubrique</th><th>Achat</th><th>Stock initial</th><th>Stock final</th><th>Achat revendu</th><th>Coefficient TM</th><th>CA simulé</th><th>Taux bénéfice</th><th>Bénéfice / jour</th></tr>`;
+  for(const d of allDates().filter(x=>dateMonth(x)===m)){
+    const day=calcDay(d);
+    for(const row of day.rows){
+      ensureStock(d,row.rubrique);
+      html += `<tr>
+        <td>${d}</td><td>${row.rubrique}</td><td>${fmt(row.achat)}</td><td>${fmt(row.si)}</td><td>${fmt(row.sf)}</td><td>${fmt(row.rev)}</td>
+        <td class="editable"><select onchange="updateStock('${d}','${row.rubrique}','coef',this.value)">${selectOptions(COEFS,String(state.stocks[d][row.rubrique].coef))}</select></td>
+        <td>${fmt(row.ca)}</td>
+        <td class="editable"><select onchange="updateMarge('${d}',this.value)">${selectOptions(MARGES,String(state.stocks[d]._marge||"10%"))}</select></td>
+        <td>${fmt(day.marge)}</td>
+      </tr>`;
+    }
+  }
+  document.getElementById("simulationTable").innerHTML=html;
+}
+function recapData(){
+  // Le récapitulatif annuel est alimenté par la SAISIE MENSUELLE.
+  // Chaque mois reprend automatiquement les factures grossistes du mois.
+  // Si aucune facture n'existe pour le mois, la saisie mensuelle manuelle reste prise en compte.
+  const data={}; RUBS.forEach(r=>data[r]={achat:0,si:0,sf:0,rev:0,ca:0,marge:0});
+  for(let m=1;m<=12;m++){
+    const month=calcMonthly(m);
+    const taux=month.taux;
+    for(const row of month.rows){
+      const x=data[row.rubrique];
+      x.achat+=row.achat;
+      x.si+=row.si;
+      x.sf+=row.sf;
+      x.rev+=row.rev;
+      x.ca+=row.ca;
+      x.marge+=row.ca*taux;
+    }
+  }
+  return data;
+}
+function renderRecap(){
+  const data=recapData();
+  let html=`<tr><th>Rubrique</th><th>Total achat</th><th>Total stock initial</th><th>Total stock final</th><th>Total achat revendu</th><th>Total CA simulé</th><th>Taux bénéfice moyen</th><th>Bénéfice</th></tr>`;
+  let t={achat:0,si:0,sf:0,rev:0,ca:0,marge:0};
+  for(const r of RUBS){
+    const x=data[r]; Object.keys(t).forEach(k=>t[k]+=x[k]);
+    const taux = x.ca ? x.marge/x.ca : 0;
+    html+=`<tr><td>${r}</td><td>${fmt(x.achat)}</td><td>${fmt(x.si)}</td><td>${fmt(x.sf)}</td><td>${fmt(x.rev)}</td><td>${fmt(x.ca)}</td><td>${(taux*100).toFixed(2).replace(".",",")}%</td><td>${fmt(x.marge)}</td></tr>`;
+  }
+  const tauxT = t.ca ? t.marge/t.ca : 0;
+  html+=`<tr class="totrow"><td>TOTAL ANNUEL</td><td>${fmt(t.achat)}</td><td>${fmt(t.si)}</td><td>${fmt(t.sf)}</td><td>${fmt(t.rev)}</td><td>${fmt(t.ca)}</td><td>${(tauxT*100).toFixed(2).replace(".",",")}%</td><td>${fmt(t.marge)}</td></tr>`;
+  document.getElementById("recapTable").innerHTML=html;
+}
+function renderDashboard(){
+  const data=recapData();
+  let t={achat:0,rev:0,ca:0,marge:0};
+  for(const r of RUBS){
+    t.achat+=data[r].achat;
+    t.rev+=data[r].rev;
+    t.ca+=data[r].ca;
+    t.marge+=data[r].marge;
+  }
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="label">Total achats retenus</div><div class="value">${fmt(t.achat)}</div></div>
+    <div class="kpi"><div class="label">Total achats revendus</div><div class="value">${fmt(t.rev)}</div></div>
+    <div class="kpi"><div class="label">Total CA simulé 2026</div><div class="value">${fmt(t.ca)}</div></div>
+    <div class="kpi"><div class="label">Total bénéfice</div><div class="value">${fmt(t.marge)}</div></div>`;
+}
+function copyPreviousStock(){
+  const dates=allDates();
+  for(let i=1;i<dates.length;i++){
+    const prev=dates[i-1], d=dates[i];
+    for(const r of RUBS){
+      ensureStock(prev,r); ensureStock(d,r);
+      if(!parseNum(state.stocks[d][r].si)) state.stocks[d][r].si = parseNum(state.stocks[prev][r].sf);
+    }
+  }
+  saveState(); renderStocks(); renderSimulation(); renderDashboard();
+}
+
+function irBracket(rniAnnual){
+  const rni = Math.max(0, parseNum(rniAnnual));
+  let b = IR_BAREME[0];
+  for(const x of IR_BAREME){ if(rni>=x.from && rni<=x.to){ b=x; break; } }
+  const ir = Math.max(0, rni*b.rate - b.deduction);
+  return {rni, rate:b.rate, deduction:b.deduction, irAnnual:ir, irMonthly:ir/12};
+}
+function irBracketMonthly(rniCumul){
+  // Calcul demandé : cumul réel des mois saisis, sans annualisation (pas de ×12).
+  // Le cumul est comparé au barème mensuel correspondant au barème annuel / 12.
+  // Exemple : cumul Janvier + Février = 7 007,00 => tranche mensuelle 20%, déduction 10 000/12 = 833,33, IR cumulé = 568,07.
+  const rni = Math.max(0, parseNum(rniCumul));
+  let b = IR_BAREME[0];
+  for(const x of IR_BAREME){
+    const fromM = x.from/12;
+    const toM = (x.to===Infinity) ? Infinity : x.to/12;
+    if(rni>=fromM && rni<=toM){ b=x; break; }
+  }
+  const deductionM = b.deduction/12;
+  const ir = Math.max(0, rni*b.rate - deductionM);
+  return {rni, rate:b.rate, deductionMonthly:deductionM, irMonthly:ir};
+}
+function ensureIR(){
+  if(!state.ir) state.ir={annualRNI:0, months:{}};
+  if(!state.ir.months) state.ir.months={};
+  for(let m=1;m<=12;m++) if(state.ir.months[m]===undefined) state.ir.months[m]=0;
+}
+function updateIRAnnual(val){ ensureIR(); state.ir.annualRNI=val; saveState(); renderIR(); }
+function updateIRMonth(m,val){ ensureIR(); state.ir.months[m]=val; saveState(); renderIR(); }
+function annualBenefitFromRecap(){
+  const data = recapData();
+  let total = 0;
+  for(const r of RUBS) total += parseNum(data[r].marge);
+  return total;
+}
+function monthlyBenefit(m){
+  return parseNum(calcMonthly(m).benefice);
+}
+function renderIR(){
+  ensureIR();
+
+  let htmlMonth = `<tr><th>Date fin mois</th><th>Mois</th><th>RNI du mois</th><th>RNI cumulé</th><th>Taux IR</th><th>Déduction mensuelle</th><th>IR cumulé</th><th>IR du mois à payer</th></tr>`;
+  let totalRniM=0,totalIrAPayer=0, prevIrCumul=0, moisSaisis=0, dernierCalc=irBracketMonthly(0);
+  for(let m=1;m<=12;m++){
+    const rniM=monthlyBenefit(m);
+    if(rniM>0){
+      moisSaisis++;
+      totalRniM += rniM;
+      const calc=irBracketMonthly(totalRniM);
+      dernierCalc = calc;
+      const irAPayer = Math.max(0, calc.irMonthly - prevIrCumul);
+      prevIrCumul = calc.irMonthly;
+      totalIrAPayer += irAPayer;
+      htmlMonth += `<tr>
+        <td>${monthEndDate(m)}</td>
+        <td>${monthName(m)}</td>
+        <td>${fmt(rniM)}</td>
+        <td>${fmt(totalRniM)}</td>
+        <td>${(calc.rate*100).toFixed(0)}%</td>
+        <td>${fmt(calc.deductionMonthly)}</td>
+        <td>${fmt(calc.irMonthly)}</td>
+        <td>${fmt(irAPayer)}</td>
+      </tr>`;
+    } else {
+      htmlMonth += `<tr><td>${monthEndDate(m)}</td><td>${monthName(m)}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+    }
+  }
+  htmlMonth += `<tr class="totrow"><td colspan="2">TOTAL MOIS SAISIS</td><td>${fmt(totalRniM)}</td><td>${fmt(totalRniM)}</td><td>${moisSaisis ? (dernierCalc.rate*100).toFixed(0)+'%' : ''}</td><td>${moisSaisis ? fmt(dernierCalc.deductionMonthly) : ''}</td><td>${fmt(prevIrCumul)}</td><td>${fmt(totalIrAPayer)}</td></tr>`;
+  document.getElementById("irMonthlyTable").innerHTML = htmlMonth;
+
+  const calcRapide = irBracketMonthly(totalRniM);
+  let htmlAnnual = `<tr><th>Source automatique</th><th>RNI cumulé des mois saisis</th><th>Taux IR</th><th>Déduction mensuelle</th><th>IR cumulé</th><th>Nombre de mois saisis</th></tr>`;
+  htmlAnnual += `<tr>
+    <td>Bénéfice cumulé depuis la saisie mensuelle / récapitulatif</td>
+    <td>${fmt(totalRniM)}</td>
+    <td>${moisSaisis ? (calcRapide.rate*100).toFixed(0)+'%' : ''}</td>
+    <td>${moisSaisis ? fmt(calcRapide.deductionMonthly) : ''}</td>
+    <td>${fmt(totalIrAPayer)}</td>
+    <td>${moisSaisis}</td>
+  </tr>`;
+  htmlAnnual += `<tr class="totrow"><td colspan="6">Calcul automatique : cumul uniquement des mois saisis, sans multiplier un mois par 12.</td></tr>`;
+  document.getElementById("irAnnualTable").innerHTML = htmlAnnual;
+}
+
+function csvEscape(v){ return `"${String(v??"").replace(/"/g,'""')}"`; }
+function download(filename, content, type="text/plain"){
+  const blob=new Blob([content],{type});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=filename; a.click(); URL.revokeObjectURL(a.href);
+}
+function exportCSV(kind){
+  let rows=[];
+  if(kind==="factures"){
+    rows=[["Date","Fournisseur","N° facture","Rubrique","Mode paiement","Montant achat"]];
+    for(const inv of state.invoices) rows.push([inv.date,inv.fournisseur,inv.facture,inv.rubrique,inv.mode,parseNum(inv.montant)]);
+  } else if(kind==="mensuelle"){
+    rows=[["Date fin mois","Rubrique","Achat mensuel saisi","Total factures du mois","Achat retenu automatique","Stock initial mois","Stock final mois","Achat revendu mensuel","Coefficient TM","CA mensuel simulé","Taux bénéfice","Bénéfice / mois"]];
+    for(let m=1;m<=12;m++){
+      const month=calcMonthly(m);
+      for(const row of month.rows) rows.push([monthEndDate(m),row.rubrique,row.achatSaisi,row.totalFactures,row.achat,row.si,row.sf,row.rev,row.coef,row.ca,state.monthly[m]._marge,month.benefice]);
+    }
+  } else if(kind==="ir"){
+    rows=[["Type","Date fin mois","Mois","RNI du mois","RNI cumulé","Taux IR","Déduction mensuelle","IR cumulé","IR du mois à payer"]];
+    let cumul=0, prev=0, totalPay=0, moisSaisis=0, dernier=irBracketMonthly(0);
+    for(let m=1;m<=12;m++){
+      const rniM=monthlyBenefit(m);
+      if(rniM>0){
+        moisSaisis++;
+        cumul+=rniM;
+        const c=irBracketMonthly(cumul);
+        dernier=c;
+        const pay=Math.max(0,c.irMonthly-prev);
+        prev=c.irMonthly;
+        totalPay+=pay;
+        rows.push(["Mensuel",monthEndDate(m),monthName(m),rniM,cumul,c.rate,c.deductionMonthly,c.irMonthly,pay]);
+      }
+    }
+    rows.push(["TOTAL MOIS SAISIS","","",cumul,cumul,dernier.rate,dernier.deductionMonthly,prev,totalPay]);
+  } else if(kind==="simulation"){
+    rows=[["Date","Rubrique","Achat","Stock initial","Stock final","Achat revendu","Coefficient TM","CA simulé","Taux bénéfice","Bénéfice / jour"]];
+    for(const d of allDates()){
+      const day=calcDay(d);
+      for(const row of day.rows) rows.push([d,row.rubrique,row.achat,row.si,row.sf,row.rev,row.coef,row.ca,state.stocks[d]._marge,day.marge]);
+    }
+  } else {
+    const data=recapData();
+    rows=[["Rubrique","Total achat","Total stock initial","Total stock final","Total achat revendu","Total CA simulé","Bénéfice"]];
+    for(const r of RUBS){ const x=data[r]; rows.push([r,x.achat,x.si,x.sf,x.rev,x.ca,x.marge]);}
+  }
+  const csv="\uFEFF"+rows.map(r=>r.map(csvEscape).join(";")).join("\n");
+  download(`simulation_ca_pharmacie_2026_${kind}.csv`, csv, "text/csv;charset=utf-8");
+}
+function downloadBackup(){
+  saveState(); download("sauvegarde_appl_CA_PH_fiduciaire_tous_clients.json", JSON.stringify(app,null,2), "application/json");
+}
+function importBackup(ev){
+  const file=ev.target.files[0]; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const imported=JSON.parse(reader.result);
+      if(imported.clients){ app=normalizeApp(imported); }
+      else { const c=defaultClient('Client importé'); c.data=normalizeData(imported); app={activeId:c.id, clients:[c]}; }
+      state=getActiveClient().data; saveState(); location.reload();
+    }catch(e){ alert('Fichier sauvegarde invalide.'); }
+  };
+  reader.readAsText(file);
+}
+function resetAll(){
+  if(confirm("Réinitialiser uniquement le client actif ?")){ state=defaultState(); getActiveClient().data=state; saveState(); location.reload(); }
+}
+window.addEventListener("beforeunload", saveState);
+window.addEventListener("pagehide", saveState);
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") saveState(); });
+setInterval(saveState, 5000);
+init();
+</script>
+</body>
+</html>
